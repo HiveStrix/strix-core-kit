@@ -13,6 +13,7 @@ import (
 
 	"google.golang.org/grpc/metadata"
 
+	"github.com/hs-javierviquez/strix-core-kit/auth/clientauth"
 	"github.com/hs-javierviquez/strix-core-kit/tenantctx"
 )
 
@@ -37,6 +38,11 @@ type ServiceCredentials struct {
 	TokenURL     string
 	ClientID     string
 	ClientSecret string
+	// Authenticator is how the client proves itself at the token endpoint:
+	// clientauth.SecretBasic or clientauth.PrivateKeyJWT (see
+	// clientauth.FromEnv). When nil and ClientID and ClientSecret are set it
+	// is SecretBasic, so a Core that only has the secret changes nothing.
+	Authenticator clientauth.Authenticator
 	// Scope requested on every token, e.g. "core.read". Empty asks for every
 	// scope the client is registered with.
 	Scope string
@@ -44,15 +50,28 @@ type ServiceCredentials struct {
 	HTTPClient *http.Client
 }
 
-// Configured reports whether the three mandatory values are set.
+// authenticator is the explicit Authenticator or, failing that, the secret.
+func (c ServiceCredentials) authenticator() clientauth.Authenticator {
+	if c.Authenticator != nil {
+		return c.Authenticator
+	}
+	if c.ClientID != "" && c.ClientSecret != "" {
+		return clientauth.SecretBasic{ClientID: c.ClientID, Secret: c.ClientSecret}
+	}
+	return nil
+}
+
+// Configured reports whether there is a token URL and a way to authenticate:
+// an Authenticator, or ClientID plus ClientSecret.
 func (c ServiceCredentials) Configured() bool {
-	return c.TokenURL != "" && c.ClientID != "" && c.ClientSecret != ""
+	return c.TokenURL != "" && c.authenticator() != nil
 }
 
 // ServiceTokens mints and caches client_credentials tokens, one per
 // (tenant, audience). A token is reused until 30 s before it expires.
 type ServiceTokens struct {
 	cfg  ServiceCredentials
+	auth clientauth.Authenticator
 	http *http.Client
 	now  func() time.Time
 
@@ -77,7 +96,7 @@ func NewServiceTokens(cfg ServiceCredentials) *ServiceTokens {
 	if hc == nil {
 		hc = &http.Client{Timeout: 10 * time.Second}
 	}
-	return &ServiceTokens{cfg: cfg, http: hc, now: time.Now, cache: map[string]cachedToken{}}
+	return &ServiceTokens{cfg: cfg, auth: cfg.authenticator(), http: hc, now: time.Now, cache: map[string]cachedToken{}}
 }
 
 // Token returns a bearer token for tenantID with aud = audience, minting one
@@ -116,13 +135,20 @@ func (s *ServiceTokens) mint(ctx context.Context, tenantID, audience string) (st
 	if s.cfg.Scope != "" {
 		form.Set("scope", s.cfg.Scope)
 	}
+	// The credential (a Basic header or a signed client_assertion in the form)
+	// is applied before the form is encoded; on error no request is sent.
+	header := http.Header{}
+	if err := s.auth.Apply(header, form); err != nil {
+		return "", 0, fmt.Errorf("auth: service token: %w", err)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.cfg.TokenURL, strings.NewReader(form.Encode()))
 	if err != nil {
 		return "", 0, err
 	}
+	for k, v := range header {
+		req.Header[k] = v
+	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	// client_secret_basic (RFC 6749 §2.3.1), the method strix-auth advertises.
-	req.SetBasicAuth(s.cfg.ClientID, s.cfg.ClientSecret)
 
 	resp, err := s.http.Do(req)
 	if err != nil {
