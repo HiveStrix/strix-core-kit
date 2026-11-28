@@ -119,6 +119,45 @@ Ojo con los números que van a la base **como string** sin parsearse en Go: ahí
 hay nada que los rechace, y `numeric` de Postgres acepta magnitudes que después
 nadie puede leer de vuelta.
 
+## Autenticación del core como cliente OAuth (`auth/clientauth`)
+
+Un core sin usuario detrás (consumidor de eventos, job) acuña su token con
+`client_credentials`. `auth/clientauth` decide **cómo se prueba** ante el token
+endpoint de strix-auth (protocols):
+
+| Método | Tipo | Qué viaja |
+|---|---|---|
+| `clientauth.SecretBasic{ClientID, Secret}` | `client_secret_basic` | `Authorization: Basic` (el comportamiento de siempre) |
+| `&clientauth.PrivateKeyJWT{ClientID, KeyID, KeyFile, Audience}` | `private_key_jwt` (RFC 7523) | `client_assertion_type`, `client_assertion` y `client_id` en el form; sin secreto |
+
+`ServiceCredentials` gana el campo `Authenticator`. Si es nil y hay
+`ClientSecret`, se usa `SecretBasic`: los cores no cambian al subir el kit.
+`Configured()` acepta un `Authenticator` solo. `PrivateKeyJWT` firma una
+assertion nueva por petición (EdDSA, `kid`, `iss=sub=ClientID`, `aud`, `jti`
+aleatorio, `exp` a 60 s), relee el archivo cuando cambia su mtime (rotación por
+ESO sin reiniciar) y falla cerrado: archivo ausente, clave que no es Ed25519 o
+`kid` vacío dan error, nunca una petición sin credencial. La clave es un JWK
+privado Ed25519 o un PEM PKCS#8.
+
+Para pasar un core a `private_key_jwt` sin tocar su lectura de env, se cambia
+`ClientID`/`ClientSecret` por el helper:
+
+```go
+authn, err := clientauth.FromEnv("CORE_TIME") // prefijo del core
+if err != nil { /* configuración a medias: abortar */ }
+tokens := auth.NewServiceTokens(auth.ServiceCredentials{
+    TokenURL: cfg.ServiceTokenURL, Authenticator: authn, Scope: "core.read",
+})
+```
+
+`FromEnv(prefix)` lee `<P>_CLIENT_ID`, `<P>_CLIENT_AUTH` (`secret` por defecto, o
+`private_key_jwt`), `<P>_CLIENT_SECRET`, `<P>_CLIENT_KEY_FILE` (típicamente
+`/var/run/strix/keys/<NOMBRE>`), `<P>_CLIENT_KEY_ID` y `<P>_ISSUER` (el issuer
+**público**, el mismo que el core ya usa para verificar tokens; la audiencia es
+`<issuer>/oauth/token` aunque el POST vaya a una URL interna). Devuelve
+`(nil, nil)` si el cliente no está configurado en modo secreto, y error si
+`private_key_jwt` está a medias (no hace fallback al secreto).
+
 ## Catálogo de operaciones
 
 Cada core declara en `capabilities/catalog.yaml` una entrada por RPC pública
