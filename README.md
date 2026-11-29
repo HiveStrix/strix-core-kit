@@ -152,7 +152,9 @@ tokens := auth.NewServiceTokens(auth.ServiceCredentials{
 
 `FromEnv(prefix)` lee `<P>_CLIENT_ID`, `<P>_CLIENT_AUTH` (`secret` por defecto, o
 `private_key_jwt`), `<P>_CLIENT_SECRET`, `<P>_CLIENT_KEY_FILE` (típicamente
-`/var/run/strix/keys/<NOMBRE>`), `<P>_CLIENT_KEY_ID` y `<P>_ISSUER` (el issuer
+`/var/run/strix/keys/<NOMBRE>`), `<P>_CLIENT_KEY_ID` (opcional: vacío toma el
+`kid` que viene dentro del JWK, que es como lo escribe el control plane; si se
+dan los dos y no coinciden, es error) y `<P>_ISSUER` (el issuer
 **público**, el mismo que el core ya usa para verificar tokens; la audiencia es
 `<issuer>/oauth/token` aunque el POST vaya a una URL interna). Devuelve
 `(nil, nil)` si el cliente no está configurado en modo secreto, y error si

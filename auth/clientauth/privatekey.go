@@ -30,8 +30,12 @@ const AssertionLifetime = 60 * time.Second
 // The file is either a private JWK ({"kty":"OKP","crv":"Ed25519","d":...,
 // "x":...}) or a PEM PKCS#8 "PRIVATE KEY". It is re-read when its mtime
 // changes, so a rotated Secret mounted by ESO is picked up without a restart:
-// publish the new public key to protocols under a new kid, switch KeyID and
-// the file together, then drop the old public key.
+// publish the new public key to protocols under a new kid, switch the file,
+// then drop the old public key.
+//
+// The kid comes from the JWK's "kid" member when KeyID is empty: the control
+// plane writes the key that way, so key and kid change in one atomic value and
+// a rotation never leaves them out of step. With both set they must agree.
 //
 // Every Apply signs a new assertion (header alg=EdDSA and kid; claims iss =
 // sub = ClientID, aud = [Audience], a random jti, iat, exp = now+60s). Any
@@ -41,6 +45,7 @@ type PrivateKeyJWT struct {
 	// ClientID is the registered client; it is iss and sub of the assertion.
 	ClientID string
 	// KeyID is the kid of the matching public key in the client's key set.
+	// Empty means "the kid inside the JWK file".
 	KeyID string
 	// KeyFile is the path of the private key.
 	KeyFile string
@@ -53,6 +58,7 @@ type PrivateKeyJWT struct {
 
 	mu    sync.Mutex
 	key   ed25519.PrivateKey
+	kid   string
 	mtime time.Time
 	size  int64
 }
@@ -60,12 +66,21 @@ type PrivateKeyJWT struct {
 // Apply signs a fresh assertion and puts client_assertion_type,
 // client_assertion and client_id in the form.
 func (p *PrivateKeyJWT) Apply(_ http.Header, form url.Values) error {
-	if p.ClientID == "" || p.KeyID == "" || p.KeyFile == "" || p.Audience == "" {
-		return errors.New("clientauth: private_key_jwt needs client id, key id, key file and audience")
+	if p.ClientID == "" || p.KeyFile == "" || p.Audience == "" {
+		return errors.New("clientauth: private_key_jwt needs client id, key file and audience")
 	}
-	key, err := p.loadKey()
+	key, fileKID, err := p.loadKey()
 	if err != nil {
 		return err
+	}
+	kid := p.KeyID
+	switch {
+	case kid == "" && fileKID == "":
+		return errors.New("clientauth: private_key_jwt needs a key id (KeyID or the JWK's kid)")
+	case kid == "":
+		kid = fileKID
+	case fileKID != "" && fileKID != kid:
+		return fmt.Errorf("clientauth: KeyID %q does not match the key file's kid %q", kid, fileKID)
 	}
 	now := time.Now
 	if p.Now != nil {
@@ -76,7 +91,7 @@ func (p *PrivateKeyJWT) Apply(_ http.Header, form url.Values) error {
 		return fmt.Errorf("clientauth: jti: %w", err)
 	}
 	t := now()
-	header, _ := json.Marshal(map[string]string{"alg": "EdDSA", "kid": p.KeyID, "typ": "JWT"})
+	header, _ := json.Marshal(map[string]string{"alg": "EdDSA", "kid": kid, "typ": "JWT"})
 	claims, _ := json.Marshal(map[string]any{
 		"iss": p.ClientID,
 		"sub": p.ClientID,
@@ -94,65 +109,73 @@ func (p *PrivateKeyJWT) Apply(_ http.Header, form url.Values) error {
 	return nil
 }
 
-// loadKey returns the key, re-reading the file when its mtime or size changed.
-func (p *PrivateKeyJWT) loadKey() (ed25519.PrivateKey, error) {
+// loadKey returns the key and the kid it carries (empty for PEM), re-reading
+// the file when its mtime or size changed.
+func (p *PrivateKeyJWT) loadKey() (ed25519.PrivateKey, string, error) {
 	st, err := os.Stat(p.KeyFile)
 	if err != nil {
-		return nil, fmt.Errorf("clientauth: key file: %w", err)
+		return nil, "", fmt.Errorf("clientauth: key file: %w", err)
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.key != nil && st.ModTime().Equal(p.mtime) && st.Size() == p.size {
-		return p.key, nil
+		return p.key, p.kid, nil
 	}
 	raw, err := os.ReadFile(p.KeyFile)
 	if err != nil {
-		return nil, fmt.Errorf("clientauth: key file: %w", err)
+		return nil, "", fmt.Errorf("clientauth: key file: %w", err)
 	}
-	key, err := ParsePrivateKey(raw)
+	key, kid, err := parsePrivateKey(raw)
 	if err != nil {
-		return nil, fmt.Errorf("clientauth: key file %s: %w", p.KeyFile, err)
+		return nil, "", fmt.Errorf("clientauth: key file %s: %w", p.KeyFile, err)
 	}
-	p.key, p.mtime, p.size = key, st.ModTime(), st.Size()
-	return key, nil
+	p.key, p.kid, p.mtime, p.size = key, kid, st.ModTime(), st.Size()
+	return key, kid, nil
 }
 
 // ParsePrivateKey reads an Ed25519 private key from a private JWK or a PEM
 // PKCS#8 block. Any other key type is rejected.
 func ParsePrivateKey(raw []byte) (ed25519.PrivateKey, error) {
+	key, _, err := parsePrivateKey(raw)
+	return key, err
+}
+
+// parsePrivateKey is ParsePrivateKey plus the JWK's kid (empty for PEM).
+func parsePrivateKey(raw []byte) (ed25519.PrivateKey, string, error) {
 	if block, _ := pem.Decode(raw); block != nil {
 		k, err := x509.ParsePKCS8PrivateKey(block.Bytes)
 		if err != nil {
-			return nil, fmt.Errorf("pem: %w", err)
+			return nil, "", fmt.Errorf("pem: %w", err)
 		}
 		ed, ok := k.(ed25519.PrivateKey)
 		if !ok {
-			return nil, errors.New("pem: key is not Ed25519")
+			return nil, "", errors.New("pem: key is not Ed25519")
 		}
-		return ed, nil
+		return ed, "", nil
 	}
 	var jwk struct {
 		Kty string `json:"kty"`
 		Crv string `json:"crv"`
 		D   string `json:"d"`
 		X   string `json:"x"`
+		Kid string `json:"kid"`
 	}
 	if err := json.Unmarshal(raw, &jwk); err != nil {
-		return nil, errors.New("neither PEM PKCS#8 nor a JWK")
+		return nil, "", errors.New("neither PEM PKCS#8 nor a JWK")
 	}
 	if jwk.Kty != "OKP" || jwk.Crv != "Ed25519" {
-		return nil, errors.New("jwk: key is not Ed25519 (kty OKP, crv Ed25519)")
+		return nil, "", errors.New("jwk: key is not Ed25519 (kty OKP, crv Ed25519)")
 	}
 	d, err := base64.RawURLEncoding.DecodeString(jwk.D)
 	if err != nil || len(d) != ed25519.SeedSize {
-		return nil, errors.New("jwk: missing or malformed private part d")
+		return nil, "", errors.New("jwk: missing or malformed private part d")
 	}
 	key := ed25519.NewKeyFromSeed(d)
 	if jwk.X != "" {
 		x, err := base64.RawURLEncoding.DecodeString(jwk.X)
 		if err != nil || string(x) != string(key.Public().(ed25519.PublicKey)) {
-			return nil, errors.New("jwk: x does not match d")
+			return nil, "", errors.New("jwk: x does not match d")
 		}
 	}
-	return key, nil
+	return key, jwk.Kid, nil
 }

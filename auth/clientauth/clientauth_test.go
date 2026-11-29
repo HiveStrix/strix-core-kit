@@ -228,9 +228,12 @@ func TestFromEnv(t *testing.T) {
 	}
 	t.Setenv("CORE_X_CLIENT_AUTH", "private_key_jwt")
 	if _, err := FromEnv("CORE_X"); err == nil {
-		t.Fatal("private_key_jwt without key file/kid must be an error, not a fallback to the secret")
+		t.Fatal("private_key_jwt without key file must be an error, not a fallback to the secret")
 	}
 	t.Setenv("CORE_X_CLIENT_KEY_FILE", "/var/run/strix/keys/core-x")
+	if a, err := FromEnv("CORE_X"); err != nil || a.(*PrivateKeyJWT).KeyID != "" {
+		t.Fatalf("without CLIENT_KEY_ID the kid comes from the JWK: %+v, %v", a, err)
+	}
 	t.Setenv("CORE_X_CLIENT_KEY_ID", "k1")
 	t.Setenv("CORE_X_ISSUER", "https://authn.example.test/")
 	a, err = FromEnv("CORE_X")
@@ -241,5 +244,44 @@ func TestFromEnv(t *testing.T) {
 	t.Setenv("CORE_X_CLIENT_AUTH", "bogus")
 	if _, err := FromEnv("CORE_X"); err == nil {
 		t.Fatal("unknown mode must fail")
+	}
+}
+
+// TestPrivateKeyJWTTakesTheKidFromTheJWK: the control plane writes the kid
+// inside the JWK; with KeyID empty the assertion carries it, and an explicit
+// KeyID that disagrees with the file is an error, not a silent pick.
+func TestPrivateKeyJWTTakesTheKidFromTheJWK(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	file := filepath.Join(t.TempDir(), "key.jwk")
+	enc := base64.RawURLEncoding
+	b, _ := json.Marshal(map[string]string{
+		"kty": "OKP", "crv": "Ed25519", "kid": "core-time-m2m-20261128-1",
+		"d": enc.EncodeToString(priv.Seed()),
+		"x": enc.EncodeToString(pub),
+	})
+	if err := os.WriteFile(file, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	p := &PrivateKeyJWT{ClientID: "core-time", KeyFile: file, Audience: testAudience}
+	form := url.Values{}
+	if err := p.Apply(http.Header{}, form); err != nil {
+		t.Fatal(err)
+	}
+	set := publicSet(t, pub, "core-time-m2m-20261128-1")
+	if err := verify(t, form.Get("client_assertion"), "core-time", set, testAudience, time.Now()); err != nil {
+		t.Fatalf("kid from the JWK: %v", err)
+	}
+
+	mismatch := &PrivateKeyJWT{ClientID: "core-time", KeyID: "other", KeyFile: file, Audience: testAudience}
+	if err := mismatch.Apply(http.Header{}, url.Values{}); err == nil {
+		t.Fatal("KeyID disagreeing with the file's kid must fail")
+	}
+
+	// A JWK without kid and no KeyID has no kid at all: fail closed.
+	noKid := filepath.Join(t.TempDir(), "nokid.jwk")
+	writeJWK(t, noKid, priv)
+	if err := (&PrivateKeyJWT{ClientID: "core-time", KeyFile: noKid, Audience: testAudience}).Apply(http.Header{}, url.Values{}); err == nil {
+		t.Fatal("no kid anywhere must fail")
 	}
 }

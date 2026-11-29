@@ -17,7 +17,9 @@ const DefaultIssuer = "https://authn.strixapps.com"
 //	<prefix>_CLIENT_AUTH      "secret" (default) or "private_key_jwt"
 //	<prefix>_CLIENT_SECRET    secret mode
 //	<prefix>_CLIENT_KEY_FILE  private_key_jwt mode: key file (JWK or PEM PKCS#8)
-//	<prefix>_CLIENT_KEY_ID    private_key_jwt mode: kid of the public key
+//	<prefix>_CLIENT_KEY_ID    private_key_jwt mode, optional: kid of the public
+//	                          key; empty takes the kid inside the JWK file
+//	                          (what the control plane writes)
 //	<prefix>_ISSUER           public issuer of protocols (the Cores already read
 //	                          it to verify tokens); the audience is
 //	                          <issuer>/oauth/token
@@ -36,8 +38,8 @@ func FromEnv(prefix string) (Authenticator, error) {
 		}
 		return SecretBasic{ClientID: id, Secret: get("CLIENT_SECRET")}, nil
 	case "private_key_jwt":
-		if id == "" || get("CLIENT_KEY_FILE") == "" || get("CLIENT_KEY_ID") == "" {
-			return nil, fmt.Errorf("clientauth: %[1]s_CLIENT_AUTH=private_key_jwt needs %[1]s_CLIENT_ID, %[1]s_CLIENT_KEY_FILE and %[1]s_CLIENT_KEY_ID", prefix)
+		if id == "" || get("CLIENT_KEY_FILE") == "" {
+			return nil, fmt.Errorf("clientauth: %[1]s_CLIENT_AUTH=private_key_jwt needs %[1]s_CLIENT_ID and %[1]s_CLIENT_KEY_FILE", prefix)
 		}
 		issuer := get("ISSUER")
 		if issuer == "" {
