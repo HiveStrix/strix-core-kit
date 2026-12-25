@@ -8,33 +8,38 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    # Las pruebas de base (idempotency, outbox, tenancy) se saltean sin estas
-    # variables, así que sin servicios el CI daba verde sin probarlas nunca
-    # (auditoría AI ready del 2026-10-08).
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_PASSWORD: kit
-          POSTGRES_DB: kit_test
-        ports: ["55433:5432"]
-        options: >-
-          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 30
     env:
-      KIT_TEST_DSN: postgres://postgres:kit@127.0.0.1:55433/kit_test?sslmode=disable
-      OUTBOX_TEST_PG: postgres://postgres:kit@127.0.0.1:55433/postgres?sslmode=disable
-      TENANCY_TEST_PG: postgres://postgres:kit@127.0.0.1:55433/postgres?sslmode=disable
-      OUTBOX_TEST_NATS: nats://127.0.0.1:14222
+      GOPRIVATE: github.com/HiveStrix/*
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      # NATS con JetStream: un service no acepta argumentos (-js), va por docker run.
-      - name: nats
+          # Sin caché a propósito: guardaría el código de strix-kit, que es
+          # privado, y un PR de un fork puede leer la caché de un repo público.
+          cache: false
+
+      # strix-kit es privado. La llave solo lee ese repo y vive solo en este
+      # paso: lo que sigue usa lo ya descargado. Un PR de un fork no recibe el
+      # secreto y falla acá.
+      - name: dependencias
+        env:
+          STRIX_KIT_DEPLOY_KEY: ${{ secrets.STRIX_KIT_DEPLOY_KEY }}
         run: |
-          docker run -d --name nats -p 14222:4222 nats:2.12-alpine -js
-          for i in $(seq 1 30); do nc -z 127.0.0.1 14222 && break; sleep 1; done
+          if [ -z "$STRIX_KIT_DEPLOY_KEY" ]; then
+            echo "::error::Falta el secreto STRIX_KIT_DEPLOY_KEY (llave de solo lectura de strix-kit)."
+            exit 1
+          fi
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          (umask 077; printf '%s\n' "$STRIX_KIT_DEPLOY_KEY" | tr -d '\r' > "$dir/key")
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$dir/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $dir/key -o IdentitiesOnly=yes -o UserKnownHostsFile=$dir/known_hosts"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0=url.git@github.com:HiveStrix/strix-kit.insteadOf
+          export GIT_CONFIG_VALUE_0=https://github.com/HiveStrix/strix-kit
+          go mod download
+
       - run: go build ./...
       - run: go vet ./...
       - run: go test -race ./...

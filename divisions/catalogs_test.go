@@ -11,8 +11,8 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 
+	"github.com/HiveStrix/strix-kit/tenantctx"
 	divisionsv1 "github.com/hs-javierviquez/strix-core-kit/gen/divisions/v1"
-	"github.com/hs-javierviquez/strix-core-kit/tenantctx"
 )
 
 // fakeCatalogs sirve los dos catálogos por gRPC real, sobre el MISMO

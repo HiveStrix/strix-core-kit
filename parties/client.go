@@ -22,7 +22,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/hs-javierviquez/strix-core-kit/auth"
+	"github.com/HiveStrix/strix-kit/auth"
 	"time"
 
 	"google.golang.org/grpc"

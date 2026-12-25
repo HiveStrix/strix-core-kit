@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-`strix-core-kit` es la mecánica compartida de todos los cores: un cambio acá es un cambio de contrato para todos. La skill-KB de la org que aplica acá:
+`strix-core-kit` es lo compartido entre los cores del ERP: un cambio acá es un cambio de contrato para todos. Lo que sirve a cualquier producto vive en `strix-kit` (privado); acá quedan puentes que solo lo reexportan y no crecen. La skill-KB de la org que aplica acá:
 
 - **`strix-contracts`**: contratos entre cores (gRPC, eventos NATS, auth PEP↔PDP,
   identidad de servicio, idempotencia, catálogo de operaciones), CI/CD y despliegue.

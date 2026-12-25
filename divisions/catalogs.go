@@ -16,8 +16,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/HiveStrix/strix-kit/tenantctx"
 	divisionsv1 "github.com/hs-javierviquez/strix-core-kit/gen/divisions/v1"
-	"github.com/hs-javierviquez/strix-core-kit/tenantctx"
 )
 
 // Catalogs agrupa el árbol y los dos catálogos. Es lo que un core que costea

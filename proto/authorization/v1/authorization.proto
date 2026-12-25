@@ -1,11 +1,14 @@
-// COPIA SINCRONIZADA. El original vive en strix-auth
+// COPIA SINCRONIZADA, SOLO TEXTO. El original vive en strix-auth
 // (proto/authorization/v1/authorization.proto) y es su dueño: el PDP es quien
-// implementa este servicio. Aquí está para que los Cores compartan un único
-// stub del contrato en lugar de una copia por repo.
+// implementa este servicio. El código generado vive en strix-kit y acá no se
+// genera (buf.gen.yaml lo excluye).
+//
+// Sigue en este repo porque es público: strix-auth y strix-kit son privados y
+// no pueden leerse entre sí, así que el CI de cada uno compara su copia contra
+// este texto.
 //
 // Debe ser idéntico al original salvo la línea go_package. Para
-// resincronizarlo: `make sync-proto` (o copiar el original y reponer el
-// go_package de abajo), y después `buf generate`.
+// resincronizarlo: `make sync-proto`, acá y en strix-kit.
 //
 // Esta copia existe porque la anterior —una por Core, sin nada que las
 // midiera entre sí— dejó divergir el comentario normativo del campo `action`

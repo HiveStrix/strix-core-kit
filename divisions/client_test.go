@@ -11,8 +11,8 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 
+	"github.com/HiveStrix/strix-kit/tenantctx"
 	divisionsv1 "github.com/hs-javierviquez/strix-core-kit/gen/divisions/v1"
-	"github.com/hs-javierviquez/strix-core-kit/tenantctx"
 )
 
 // fakeDivisions sirve un árbol fijo por gRPC real (socket de loopback), no
