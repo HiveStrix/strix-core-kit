@@ -35,7 +35,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/hs-javierviquez/strix-core-kit/auth"
+	"github.com/HiveStrix/strix-kit/auth"
 	"strings"
 	"sync"
 	"time"
@@ -44,8 +44,8 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/keepalive"
 
+	"github.com/HiveStrix/strix-kit/tenantctx"
 	divisionsv1 "github.com/hs-javierviquez/strix-core-kit/gen/divisions/v1"
-	"github.com/hs-javierviquez/strix-core-kit/tenantctx"
 )
 
 // Errores centinela del cliente.

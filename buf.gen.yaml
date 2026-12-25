@@ -1,7 +1,13 @@
-# Codegen del contrato PEP<->PDP. Solo gRPC: el kit es el lado cliente, no
+# Codegen de los contratos del ERP. Solo gRPC: el kit es el lado cliente, no
 # expone REST. Correr con:
 #   buf generate
 version: v2
+inputs:
+  - directory: .
+    # Su código generado vive en strix-kit. Generarlo también acá registraría
+    # el mismo .proto dos veces y ningún core arrancaría.
+    exclude_paths:
+      - proto/authorization
 plugins:
   - remote: buf.build/protocolbuffers/go
     out: gen

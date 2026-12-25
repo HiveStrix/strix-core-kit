@@ -18,8 +18,8 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
+	"github.com/HiveStrix/strix-kit/tenantctx"
 	brandv1 "github.com/hs-javierviquez/strix-core-kit/gen/brand/v1"
-	"github.com/hs-javierviquez/strix-core-kit/tenantctx"
 )
 
 // fakeBrand sirve una marca por gRPC real (socket de loopback): los tests

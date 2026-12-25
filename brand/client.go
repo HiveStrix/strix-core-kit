@@ -54,9 +54,9 @@ import (
 	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/status"
 
-	"github.com/hs-javierviquez/strix-core-kit/auth"
+	"github.com/HiveStrix/strix-kit/auth"
+	"github.com/HiveStrix/strix-kit/tenantctx"
 	brandv1 "github.com/hs-javierviquez/strix-core-kit/gen/brand/v1"
-	"github.com/hs-javierviquez/strix-core-kit/tenantctx"
 )
 
 // ErrNoTenant: no hay tenant en el contexto. Es el ÚNICO error de Get y Logo.
